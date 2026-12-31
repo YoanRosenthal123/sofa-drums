@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>תופי ספה</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#111;color:#eee;font-family:system-ui,sans-serif;text-align:center;padding:12px}
+  h1{font-size:1.4rem;margin-bottom:8px}
+  #bar{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:8px;align-items:center}
+  button,label.opt{background:#2a2a2a;color:#eee;border:1px solid #555;border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer}
+  button.on{background:#e8a317;color:#111;border-color:#e8a317}
+  #start{background:#e8a317;color:#111;font-weight:700}
+  #wrap{position:relative;max-width:960px;margin:0 auto;direction:ltr}
+  canvas#view{width:100%;display:block;background:#000;border-radius:12px;touch-action:none}
+  #status{min-height:1.4em;margin:8px 0;color:#e8a317}
+  #help{max-width:640px;margin:8px auto;text-align:right;line-height:1.6;color:#bbb;font-size:.95rem}
+  #help ol{padding-right:20px}
+  input[type=range]{vertical-align:middle;width:110px}
+</style>
+</head>
+<body>
+<h1>🥁 תופי ספה</h1>
+<div id="bar">
+  <button id="start">▶ הפעל מצלמה</button>
+  <button id="calR">🎯 כייל מקל ימין</button>
+  <button id="calL">🎯 כייל מקל שמאל</button>
+  <button id="edit">✥ הזז תופים</button>
+  <button id="reset">איפוס</button>
+  <label class="opt">רגישות <input id="sens" type="range" min="0" max="100" value="50"></label>
+</div>
+<div id="status">לחצו "הפעל מצלמה"</div>
+<div id="wrap"><canvas id="view" width="960" height="540"></canvas></div>
+<div id="help">
+  <ol>
+    <li>הדביקו בקצה כל מקל סרט צבעוני בוהק, צבע שונה לכל יד (למשל ירוק וורוד). כדאי צבע שאין בחדר ובבגדים.</li>
+    <li>שבו מול המצלמה כך שרואים את הידיים <b>ואת כפות הרגליים</b>, עם אור טוב.</li>
+    <li>לחצו "כייל מקל ימין" ואז על הסרט שבתמונה. אותו דבר לשמאל.</li>
+    <li>בלי כיול, פרקי הידיים משמשים כמקלות.</li>
+    <li>רגל ימין: בס. רגל שמאל: פדל היי־האט. הרימו את כף הרגל והורידו.</li>
+    <li>אוזניות או רמקול <b>בחוט</b>. בלוטות' מוסיף השהיה מורגשת.</li>
+    <li>בדיקת צלילים במקלדת: מקשים 1–9.</li>
+  </ol>
+</div>
+
+<script type="module">
+const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0';
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+const W = 960, H = 540, PW = 320, PH = 180;
+const $ = id => document.getElementById(id);
+const view = $('view'), g = view.getContext('2d');
+const proc = document.createElement('canvas'); proc.width = PW; proc.height = PH;
+const pg = proc.getContext('2d', { willReadFrequently: true });
+const video = document.createElement('video'); video.muted = true; video.playsInline = true;
+const status = t => $('status').textContent = t;
+
+/* ---------- drum kit (mirrored view = drummer's view) ---------- */
+const DEFAULTS = [
+  { id:'crash', name:'קראש',   x:190, y:110, rx:105, ry:30, color:'#f2c14e' },
+  { id:'ride',  name:'רייד',   x:780, y:125, rx:110, ry:32, color:'#e0a93b' },
+  { id:'hihat', name:'היי־האט', x:105, y:260, rx:90,  ry:28, color:'#ffd76a' },
+  { id:'tom1',  name:'טום 1',  x:375, y:190, rx:85,  ry:34, color:'#4ea8de' },
+  { id:'tom2',  name:'טום 2',  x:580, y:190, rx:85,  ry:34, color:'#48bfe3' },
+  { id:'snare', name:'סנר',    x:320, y:335, rx:100, ry:40, color:'#ef476f' },
+  { id:'floor', name:'פלור טום', x:700, y:330, rx:105, ry:42, color:'#06d6a0' },
+  { id:'pedal', name:'פדל (רגל שמאל)', x:250, y:495, rx:110, ry:30, color:'#aaa', foot:true },
+  { id:'kick',  name:'בס (רגל ימין)',  x:700, y:495, rx:120, ry:34, color:'#c77dff', foot:true },
+];
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+const saved = load('sofa.kit', {});
+const kit = DEFAULTS.map(d => ({ ...d, ...saved[d.id], flash:0 }));
+const byId = Object.fromEntries(kit.map(d => [d.id, d]));
+
+/* ---------- synth ---------- */
+let ac, out, noise, openHats = [];
+function initAudio() {
+  if (ac) return ac.resume();
+  ac = new AudioContext({ latencyHint: 'interactive' });
+  out = ac.createDynamicsCompressor(); out.connect(ac.destination);
+  noise = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
+  const d = noise.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+}
+function env(t, peak, dur) {
+  const n = ac.createGain();
+  n.gain.setValueAtTime(peak, t);
+  n.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  n.connect(out); return n;
+}
+function tone(t, f0, f1, dur, peak, type = 'sine') {
+  const o = ac.createOscillator(); o.type = type;
+  o.frequency.setValueAtTime(f0, t);
+  o.frequency.exponentialRampToValueAtTime(f1, t + dur * 0.6);
+  o.connect(env(t, peak, dur)); o.start(t); o.stop(t + dur);
+}
+function hiss(t, type, freq, dur, peak) {
+  const s = ac.createBufferSource(); s.buffer = noise;
+  const f = ac.createBiquadFilter(); f.type = type; f.frequency.value = freq;
+  const e = env(t, peak, dur);
+  s.connect(f); f.connect(e); s.start(t, Math.random() * 0.3); s.stop(t + Math.min(dur, 1.6));
+  return e;
+}
+function metal(t, base, dur, peak) { // inharmonic square partials for cymbals
+  const f = ac.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 4000;
+  f.connect(env(t, peak, dur));
+  for (const r of [2, 3, 4.16, 5.43, 6.79, 8.21]) {
+    const o = ac.createOscillator(); o.type = 'square'; o.frequency.value = base * r;
+    o.connect(f); o.start(t); o.stop(t + dur);
+  }
+}
+function chokeHats(t) {
+  for (const e of openHats) e.gain.setTargetAtTime(0.0001, t, 0.015);
+  openHats = [];
+}
+function play(id, v) { // v: 0..1 strength
+  if (!ac) return;
+  const t = ac.currentTime, a = 0.15 + 0.85 * v * v, b = 0.6 + 0.8 * v; // b = brightness
+  switch (id) {
+    case 'kick':  tone(t, 130 + 60 * v, 45, 0.45, a * 1.4); hiss(t, 'lowpass', 900 * b, 0.03, a * 0.5); break;
+    case 'snare': tone(t, 240, 170, 0.14, a * 0.7, 'triangle'); hiss(t, 'highpass', 1500 * b, 0.12 + 0.12 * v, a * 0.8); break;
+    case 'tom1':  tone(t, 250 * (1 + .15 * v), 160, 0.35, a); hiss(t, 'lowpass', 2500 * b, 0.04, a * 0.3); break;
+    case 'tom2':  tone(t, 190 * (1 + .15 * v), 120, 0.42, a); hiss(t, 'lowpass', 2000 * b, 0.04, a * 0.3); break;
+    case 'floor': tone(t, 125 * (1 + .15 * v), 75, 0.6, a * 1.1); hiss(t, 'lowpass', 1500 * b, 0.05, a * 0.3); break;
+    case 'hihat': chokeHats(t); openHats.push(hiss(t, 'highpass', 7000 * b, 0.07 + 0.25 * v * v, a * 0.55)); break;
+    case 'pedal': chokeHats(t); hiss(t, 'highpass', 8000, 0.05, a * 0.45); break;
+    case 'crash': hiss(t, 'highpass', 3500 * b, 0.8 + 0.8 * v, a * 0.6); metal(t, 310, 0.9, a * 0.12); break;
+    case 'ride':  metal(t, 420, 1.1, a * 0.13); tone(t, 3100, 3000, 0.5, a * 0.08); hiss(t, 'highpass', 9000, 0.08, a * 0.2); break;
+  }
+}
+function hit(d, v) { d.flash = performance.now(); d.v = v; play(d.id, v); }
+
+/* ---------- hit detection ---------- */
+const clamp = x => Math.max(0, Math.min(1, x));
+const sens = () => $('sens').value / 100;
+const inside = (d, p, pad = 1) => ((p.x - d.x) / (d.rx * pad)) ** 2 + ((p.y - d.y) / (d.ry * pad)) ** 2 <= 1;
+
+class Stick {
+  constructor() { this.prev = null; this.vy = 0; this.armed = new Map(); this.last = new Map(); }
+  update(p, t) { // p in canvas pixels, t in ms
+    const q = this.prev;
+    this.prev = p && { x:p.x, y:p.y, t };
+    if (!p || !q || t <= q.t || t - q.t > 150) return;
+    const vy = (p.y - q.y) / (t - q.t) * 1000;          // px/s, down is positive
+    this.vy = vy;
+    const min = 700 - 600 * sens();
+    for (const d of kit) {
+      if (d.foot) continue;
+      // sample along the segment so fast strokes can't skip over a thin zone
+      let touched = false;
+      for (let i = 1; i <= 8; i++)
+        if (inside(d, { x: q.x + (p.x - q.x) * i / 8, y: q.y + (p.y - q.y) * i / 8 })) { touched = true; break; }
+      const low = this.armed.get(d.id);
+      // re-arm after leaving the zone, or after lifting back up inside it
+      if (low !== undefined) {
+        if (!inside(d, p, 1.1) || low - p.y > 18) this.armed.delete(d.id);
+        else this.armed.set(d.id, Math.max(low, p.y));
+        continue;
+      }
+      if (touched && vy > min && t - (this.last.get(d.id) || 0) > 70) {
+        this.armed.set(d.id, p.y); this.last.set(d.id, t);
+        hit(d, clamp((vy - min) / 2300));
+        break;
+      }
+    }
+  }
+}
+class Foot {
+  constructor(id) { this.id = id; this.prev = null; this.top = null; this.peak = 0; this.last = 0; }
+  update(y, t) { // y normalised 0..1
+    const q = this.prev;
+    this.prev = y == null ? null : { y, t };
+    if (y == null || !q || t <= q.t || t - q.t > 200) { this.top = y; this.peak = 0; return; }
+    const vy = (y - q.y) / (t - q.t) * 1000;            // frame heights per second
+    const min = 0.45 - 0.38 * sens();
+    this.top = Math.min(this.top ?? y, y);              // highest point of the lift
+    this.peak = Math.max(this.peak, vy);
+    // impact = a fast descent that has just stopped
+    if (this.peak > min && vy < this.peak * 0.4) {
+      if (y - this.top > 0.012 && t - this.last > 120) { hit(byId[this.id], clamp((this.peak - min) / 1.1)); this.last = t; }
+      this.peak = 0; this.top = y;
+    }
+  }
+}
+const sticks = { R:new Stick(), L:new Stick() };
+const feet = { R:new Foot('kick'), L:new Foot('pedal') };
+
+/* ---------- colour tracking ---------- */
+let colors = load('sofa.colors', {}), calibrating = null;
+const tips = { R:null, L:null };
+function hsv(r, g_, b) {
+  const max = Math.max(r, g_, b), d = max - Math.min(r, g_, b);
+  let h = 0;
+  if (d) h = max === r ? ((g_ - b) / d + 6) % 6 : max === g_ ? (b - r) / d + 2 : (r - g_) / d + 4;
+  return [h * 60, max ? d / max : 0, max / 255];
+}
+function findBlob(px, c) { // centroid of the largest connected patch of colour c
+  const n = PW * PH, mask = new Uint8Array(n), stack = [];
+  for (let i = 0; i < n; i++) {
+    const [h, s, v] = hsv(px[i*4], px[i*4+1], px[i*4+2]);
+    const dh = Math.abs(h - c.h);
+    mask[i] = Math.min(dh, 360 - dh) < 16 && s > c.s * 0.55 && v > c.v * 0.45 ? 1 : 0;
+  }
+  let best = null;
+  for (let i = 0; i < n; i++) {
+    if (!mask[i]) continue;
+    let count = 0, sx = 0, sy = 0; mask[i] = 0; stack.push(i);
+    while (stack.length) {
+      const j = stack.pop(), x = j % PW, y = (j / PW) | 0;
+      count++; sx += x; sy += y;
+      for (const k of [x > 0 ? j-1 : -1, x < PW-1 ? j+1 : -1, j-PW, j+PW])
+        if (k >= 0 && k < n && mask[k]) { mask[k] = 0; stack.push(k); }
+    }
+    if (count >= 6 && (!best || count > best.count)) best = { count, x: sx / count * W / PW, y: sy / count * H / PH };
+  }
+  return best;
+}
+
+/* ---------- pose ---------- */
+let pose = null, landmarks = null;
+async function initPose() {
+  const { PoseLandmarker, FilesetResolver } = await import(CDN + '/vision_bundle.mjs');
+  const files = await FilesetResolver.forVisionTasks(CDN + '/wasm');
+  const make = delegate => PoseLandmarker.createFromOptions(files, { baseOptions:{ modelAssetPath: MODEL, delegate }, runningMode:'VIDEO', numPoses:1 });
+  try { pose = await make('GPU'); } catch { pose = await make('CPU'); }
+}
+// Frame is mirrored before detection, so the model's "left" is the player's right.
+const P = { R:{ wrist:15, elbow:13, foot:31, ankle:27 }, L:{ wrist:16, elbow:14, foot:32, ankle:28 } };
+const seen = (lm, i) => lm && lm[i].visibility > 0.5 && lm[i].y < 1.02;
+
+/* ---------- frame loop ---------- */
+function frame() {
+  const t = performance.now();
+  // letterbox-free "cover" crop to 16:9, mirrored
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw) return;
+  const k = Math.max(W / vw, H / vh), cw = W / k, ch = H / k;
+  const cam = (ctx, w, h) => { ctx.save(); ctx.translate(w, 0); ctx.scale(-1, 1); ctx.drawImage(video, (vw-cw)/2, (vh-ch)/2, cw, ch, 0, 0, w, h); ctx.restore(); };
+  cam(g, W, H);
+
+  // sticks first, so pose inference never delays a hit
+  if (colors.R || colors.L) {
+    cam(pg, PW, PH);
+    const px = pg.getImageData(0, 0, PW, PH).data;
+    for (const s of ['R','L']) if (colors[s]) { tips[s] = findBlob(px, colors[s]); sticks[s].update(tips[s], t); }
+  }
+  if (pose) {
+    cam(pg, PW, PH);
+    landmarks = pose.detectForVideo(proc, t).landmarks[0] || null;
+    for (const s of ['R','L']) {
+      const i = P[s];
+      if (!colors[s]) { // no marker: extend the forearm to imitate a stick
+        const w = seen(landmarks, i.wrist) && landmarks[i.wrist], e = w && landmarks[i.elbow];
+        tips[s] = w ? { x:(w.x + (w.x - e.x) * 0.5) * W, y:(w.y + (w.y - e.y) * 0.5) * H } : null;
+        sticks[s].update(tips[s], t);
+      }
+      const f = seen(landmarks, i.foot) ? landmarks[i.foot] : seen(landmarks, i.ankle) ? landmarks[i.ankle] : null;
+      feet[s].update(f ? f.y : null, t);
+    }
+  }
+  draw();
+}
+function draw() {
+  const now = performance.now();
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 18px system-ui';
+  for (const d of kit) {
+    const f = Math.max(0, 1 - (now - d.flash) / 180);
+    g.beginPath(); g.ellipse(d.x, d.y, d.rx * (1 + .1*f), d.ry * (1 + .1*f), 0, 0, Math.PI * 2);
+    g.globalAlpha = 0.28 + 0.6 * f; g.fillStyle = d.color; g.fill();
+    g.globalAlpha = 1; g.lineWidth = 3; g.strokeStyle = d.color; g.stroke();
+    g.fillStyle = '#fff'; g.fillText(d.name, d.x, d.y);
+  }
+  for (const s of ['R','L']) if (tips[s]) {
+    g.beginPath(); g.arc(tips[s].x, tips[s].y, 11, 0, Math.PI * 2);
+    g.lineWidth = 4; g.strokeStyle = s === 'R' ? '#fff' : '#000'; g.stroke();
+  }
+  for (const s of ['R','L']) if (seen(landmarks, P[s].foot)) {
+    const p = landmarks[P[s].foot];
+    g.fillStyle = s === 'R' ? '#c77dff' : '#ddd'; g.fillRect(p.x * W - 8, p.y * H - 8, 16, 16);
+  }
+}
+
+/* ---------- UI ---------- */
+let running = false;
+$('start').onclick = async () => {
+  initAudio();
+  if (running) return;
+  try {
+    status('מבקש גישה למצלמה…');
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video:{ width:{ideal:1280}, height:{ideal:720}, frameRate:{ideal:60}, facingMode:'user' }, audio:false });
+    await video.play();
+  } catch (e) { status('אין גישה למצלמה: ' + e.message); return; }
+  running = true;
+  const next = () => video.requestVideoFrameCallback ? video.requestVideoFrameCallback(loop) : requestAnimationFrame(loop);
+  const loop = () => { try { frame(); } finally { next(); } };
+  next();
+  status('טוען זיהוי גוף…');
+  try { await initPose(); status('מוכן! תופפו 🤘'); }
+  catch (e) { console.error(e); status('זיהוי הגוף לא נטען (צריך אינטרנט). מקלות מכוילים עדיין עובדים, בלי רגליים.'); }
+};
+function calibrate(side) {
+  if (!running) return status('קודם הפעילו את המצלמה');
+  calibrating = side; status(`לחצו על הסרט של מקל ${side === 'R' ? 'ימין' : 'שמאל'} בתמונה`);
+}
+$('calR').onclick = () => calibrate('R');
+$('calL').onclick = () => calibrate('L');
+let editing = false, drag = null;
+$('edit').onclick = e => { editing = !editing; e.target.classList.toggle('on', editing); if (!running) draw(); };
+$('reset').onclick = () => { localStorage.removeItem('sofa.kit'); localStorage.removeItem('sofa.colors'); location.reload(); };
+const at = e => { const r = view.getBoundingClientRect(); return { x:(e.clientX - r.left) * W / r.width, y:(e.clientY - r.top) * H / r.height }; };
+view.onpointerdown = e => {
+  initAudio();
+  const p = at(e);
+  if (calibrating) {
+    const vw = video.videoWidth, vh = video.videoHeight, k = Math.max(W/vw, H/vh);
+    pg.save(); pg.translate(PW, 0); pg.scale(-1, 1); pg.drawImage(video, (vw - W/k)/2, (vh - H/k)/2, W/k, H/k, 0, 0, PW, PH); pg.restore();
+    const x = Math.round(p.x * PW / W), y = Math.round(p.y * PH / H);
+    const d = pg.getImageData(Math.max(0, x-2), Math.max(0, y-2), 5, 5).data;
+    let r = 0, gr = 0, b = 0;
+    for (let i = 0; i < d.length; i += 4) { r += d[i]; gr += d[i+1]; b += d[i+2]; }
+    const [h, s, v] = hsv(r/25, gr/25, b/25);
+    if (s < 0.35 || v < 0.25) return status('הצבע חלש מדי. לחצו שוב, או השתמשו בסרט בוהק יותר ובאור טוב.');
+    colors[calibrating] = { h, s, v }; save('sofa.colors', colors); calibrating = null;
+    return status('כוילל ✔');
+  }
+  const d = [...kit].reverse().find(d => inside(d, p));
+  if (!d) return;
+  if (editing) { drag = { d, dx:d.x - p.x, dy:d.y - p.y }; view.setPointerCapture(e.pointerId); }
+  else { hit(d, 0.7); if (!running) draw(); }
+};
+view.onpointermove = e => {
+  if (!drag) return;
+  const p = at(e); drag.d.x = p.x + drag.dx; drag.d.y = p.y + drag.dy;
+  if (!running) draw();
+};
+view.onpointerup = () => {
+  if (!drag) return;
+  drag = null;
+  save('sofa.kit', Object.fromEntries(kit.map(d => [d.id, { x:d.x, y:d.y }])));
+};
+addEventListener('keydown', e => {
+  const d = kit[+e.key - 1];
+  if (d && !e.repeat) { initAudio(); hit(d, 0.7); if (!running) draw(); }
+});
+draw();
+window.sofa = { kit, Stick, Foot, findBlob, colors, state: () => ({ running, pose: !!pose }) };
+</script>
+</body>
+</html>

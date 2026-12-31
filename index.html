@@ -29,6 +29,8 @@
   td canvas{display:block;width:100%;height:14px}
   .meter{width:80px;height:10px;background:#1d2a44}
   .meter i{display:block;height:100%;width:0;background:#c9f23a}
+  #clipBar{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+  #clipBar[hidden],#bar .gone{display:none}
   #status{min-height:1.4em;margin:8px 0;color:#c9f23a;font-size:1.25rem;font-weight:700}
   #help{max-width:640px;margin:8px auto;text-align:right;line-height:1.6;color:#bbb;font-size:.95rem}
   #help ol{padding-right:20px}
@@ -39,6 +41,8 @@
 <h1>🥁 תופי ספה · SOFA KIT</h1>
 <div id="bar">
   <button id="start">▶ הפעל מצלמה</button>
+  <button id="clipBtn">🎬 מצב סרטון</button>
+  <input id="file" type="file" accept="video/*" hidden>
   <button id="teach">🛋️ למד את הספה שלי</button>
   <button id="skip" hidden>דלג על התוף ⏭</button>
   <button id="flip">🔄 החלף מצלמה</button>
@@ -47,6 +51,16 @@
   <button id="edit">✥ הזז אזורים</button>
   <button id="reset">איפוס</button>
   <label class="opt">רגישות <input id="sens" type="range" min="0" max="100" value="50"></label>
+</div>
+<div id="clipBar" hidden>
+  <label class="opt">תמונה <input id="seek" type="range" min="0" max="1000" value="100"></label>
+  <button id="cskip">דלג על התוף ⏭</button>
+  <label class="opt"><input id="useSound" type="checkbox" checked> זהה מכות לפי הקול</label>
+  <button id="analyze">⚙️ נתח</button>
+  <button id="replay" hidden>▶ נגן</button>
+  <button id="export" hidden>💾 שמור סרטון</button>
+  <label class="opt">קול מקורי <input id="orig" type="range" min="0" max="100" value="0"></label>
+  <button id="back">📷 חזרה למצלמה</button>
 </div>
 <div id="status">לחצו "הפעל מצלמה"</div>
 <div id="app">
@@ -61,6 +75,7 @@
   </div>
 </div>
 <div id="help">
+  <p><b>מצב סרטון:</b> צלמו את עצמכם מתופפים (עד דקה וחצי, טלפון קבוע, בלי מוזיקה ברקע). בחרו את הקובץ, לחצו בתמונה איפה כל תוף, ואז "נתח". הסרטון נשאר במכשיר.</p>
   <ol>
     <li>שבו על <b>כיסא מול הספה</b>. העמידו את הטלפון <b>בצד, באלכסון מעט מאחוריכם</b>, כך שרואים את הידיים, את הספה ואת שתי כפות הרגליים. הטלפון לא זז.</li>
     <li>סדרו כריות בגבהים ובמקומות שונים, אחת לכל תוף.</li>
@@ -103,11 +118,13 @@ const byId = Object.fromEntries(kit.map(d => [d.id, d]));
 const saveKit = () => save('sofa.kit2', Object.fromEntries(kit.map(d => [d.id, { x:d.x, y:d.y, rx:d.rx, ry:d.ry, off:!!d.off, min:d.min }])));
 
 /* ---------- synth ---------- */
-let ac, out, noise, openHats = [];
+let clipMode = false, events = [];
+let ac, out, tap, noise, openHats = [];
 function initAudio() {
   if (ac) return ac.resume();
   ac = new AudioContext({ latencyHint: 'interactive' });
   out = ac.createDynamicsCompressor(); out.connect(ac.destination);
+  tap = ac.createMediaStreamDestination(); out.connect(tap);
   noise = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
   const d = noise.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -303,7 +320,8 @@ async function initPose() {
   try { pose = await make('GPU'); } catch { pose = await make('CPU'); }
 }
 const P = { R:{ wrist:16, elbow:14, foot:32, ankle:28 }, L:{ wrist:15, elbow:13, foot:31, ankle:27 } };
-const seen = (lm, i) => lm && lm[i].visibility > 0.5 && lm[i].y < 1.02;
+// a recording is analysed with a lower bar: half-hidden limbs are still useful there
+const seen = (lm, i) => lm && lm[i].visibility > (clipMode ? 0.1 : 0.5) && lm[i].y < 1.02;
 
 /* ---------- frame loop ---------- */
 function frame() {
@@ -397,7 +415,7 @@ function drawWave() {
     row.c.clearRect(0, 0, 200, 14); row.c.fillStyle = d.color;
     for (const h of log) if (h.id === d.id) row.c.fillRect(200 - (now - h.t) / 6000 * 200, 14 - 4 - 10 * h.v, 2, 4 + 10 * h.v);
   }
-  $('hits').textContent = String(total).padStart(3, '0');
+  $('hits').textContent = String(total).padStart(3, '0') + (clipMode && events.length ? ' / ' + events.length : '');
   const sec = firstHit ? (now - firstHit) / 1000 : 0;
   $('time').textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${(sec % 60).toFixed(2).padStart(5, '0')}`;
 }
@@ -437,7 +455,7 @@ $('teach').onclick = () => {
 };
 $('skip').onclick = () => { current().off = true; advance(); };
 function calibrate(side) {
-  if (!running) return status('קודם הפעילו את המצלמה');
+  if (!running && !clipMode) return status('קודם הפעילו את המצלמה');
   calibrating = side; status(`לחצו על הסרט של מקל ${side === 'R' ? 'ימין' : 'שמאל'} בתמונה`);
 }
 $('calR').onclick = () => calibrate('R');
@@ -450,17 +468,20 @@ const down = e => {
   initAudio();
   const p = at(e);
   if (calibrating) {
-    const vw = video.videoWidth, vh = video.videoHeight, k = Math.max(W/vw, H/vh);
-    pg.drawImage(video, (vw - W/k)/2, (vh - H/k)/2, W/k, H/k, 0, 0, PW, PH);
+    if (clipMode) pg.drawImage(frameCanvas, 0, 0, PW, PH);
+    else { const vw = video.videoWidth, vh = video.videoHeight, k = Math.max(W/vw, H/vh);
+      pg.drawImage(video, (vw - W/k)/2, (vh - H/k)/2, W/k, H/k, 0, 0, PW, PH); }
     const x = Math.round(p.x * PW / W), y = Math.round(p.y * PH / H);
     const d = pg.getImageData(Math.max(0, x-2), Math.max(0, y-2), 5, 5).data;
     let r = 0, gr = 0, b = 0;
     for (let i = 0; i < d.length; i += 4) { r += d[i]; gr += d[i+1]; b += d[i+2]; }
     const [h, s, v] = hsv(r/25, gr/25, b/25);
     if (s < 0.35 || v < 0.25) return status('הצבע חלש מדי. לחצו שוב, או השתמשו בסרט בוהק יותר ובאור טוב.');
-    colors[calibrating] = { h, s, v }; save('sofa.colors', colors); calibrating = null;
+    if (clipMode) clipColors[calibrating] = { h, s, v };
+    else { colors[calibrating] = { h, s, v }; save('sofa.colors', colors); } calibrating = null;
     return status('כוילל ✔');
   }
+  if (clipMode && marking != null) return mark(p);
   const d = [...kit].reverse().find(d => inside(d, p));
   if (!d) return;
   if (editing) { drag = { d, dx:d.x - p.x, dy:d.y - p.y }; e.target.setPointerCapture(e.pointerId); }
@@ -482,7 +503,215 @@ addEventListener('keydown', e => {
   if (d && !e.repeat) { initAudio(); hit(d, 0.7); if (!running) draw(); }
 });
 draw();
-window.sofa = { kit, Stick, Foot, findBlob, colors, startTeach, teaching: () => teaching, state: () => ({ running, pose: !!pose }) };
+/* ---------- video mode: analyse a recording, then play it back with drums ---------- */
+const FPS = 30, HAND = ['snare','hihat','tom1','floor','ride','crash','crash2'];
+const clip = document.createElement('video'); clip.playsInline = true; clip.preload = 'auto';
+const frameCanvas = document.createElement('canvas'); frameCanvas.width = W; frameCanvas.height = H;
+const fg = frameCanvas.getContext('2d');
+let marking = null, clipColors = {}, clipFile = null, playing = false, next = 0, recorder = null, busy = false;
+
+const fit = () => { // whole picture, letterboxed, so portrait videos are not cut
+  const vw = clip.videoWidth, vh = clip.videoHeight, k = Math.min(W / vw, H / vh);
+  fg.fillStyle = '#000'; fg.fillRect(0, 0, W, H);
+  fg.drawImage(clip, (W - vw * k) / 2, (H - vh * k) / 2, vw * k, vh * k);
+};
+const seekTo = t => new Promise(done => { clip.onseeked = done; clip.currentTime = t; });
+function showFrame() {
+  fit(); g.drawImage(frameCanvas, 0, 0);
+  still.getContext('2d').drawImage(frameCanvas, 0, 0); hasStill = true; drawMap(); drawWave();
+}
+function askMark() {
+  if (marking >= HAND.length) { marking = null; $('cskip').hidden = true; return status('מצוין. לחצו "נתח"'); }
+  status(`לחצו בתמונה איפה ה${byId[HAND[marking]].name} (${marking + 1}/${HAND.length})`);
+}
+function mark(p) {
+  const d = byId[HAND[marking]];
+  Object.assign(d, { x:p.x, y:p.y, rx:70, ry:70, off:false });
+  initAudio(); play(d.id, 0.7); marking++; showFrame(); askMark();
+}
+$('cskip').onclick = () => { if (marking == null) return; byId[HAND[marking]].off = true; marking++; showFrame(); askMark(); };
+
+$('clipBtn').onclick = () => { initAudio(); $('file').click(); };
+$('file').onchange = async () => {
+  const f = $('file').files[0];
+  if (!f) return;
+  video.srcObject?.getTracks().forEach(t => t.stop()); video.srcObject = null; running = false;
+  clipFile = f; clip.src = URL.createObjectURL(f); clip.muted = true;
+  try { await new Promise((ok, no) => { clip.onloadeddata = ok; clip.onerror = no; }); }
+  catch { return status('הדפדפן לא מצליח לפתוח את הסרטון. נסו קובץ MP4 אחר.'); }
+  clipMode = true; events = []; teaching = null; playing = false; marking = 0; total = 0; firstHit = 0; log = [];
+  tips.R = tips.L = landmarks = null;
+  for (const d of kit) if (d.foot) d.off = false; else d.off = true;
+  $('clipBar').hidden = false; $('cskip').hidden = false; $('replay').hidden = $('export').hidden = true;
+  for (const id of ['start','teach','skip','flip','edit']) $(id).classList.add('gone');
+  await seekTo(Math.min(1, clip.duration / 2)); showFrame(); askMark();
+};
+$('seek').oninput = async () => {
+  if (busy || playing) return;
+  busy = true; await seekTo($('seek').value / 1000 * clip.duration * 0.99); showFrame(); busy = false;
+};
+$('back').onclick = () => location.reload();
+$('orig').oninput = () => { clip.volume = $('orig').value / 100; clip.muted = !clip.volume; };
+
+/* sharp rises in loudness = the moments something was struck */
+function onsets(data, rate) {
+  const hop = Math.round(rate * 0.005), e = [];
+  for (let i = hop; i + hop <= data.length; i += hop) {
+    let sum = 0;
+    for (let j = i; j < i + hop; j++) sum += (data[j] - data[j - 1]) ** 2;
+    e.push(Math.sqrt(sum / hop));
+  }
+  const flux = e.map((v, i) => i < 2 ? 0 : Math.max(0, Math.log(v + 1e-4) - Math.log((e[i-1] + e[i-2]) / 2 + 1e-4)));
+  const peak = Math.max(...e.slice(0, 1e5)), found = [];
+  for (let i = 2; i < e.length; i++) {
+    const near = flux.slice(Math.max(0, i - 40), i + 40).sort((a, b) => a - b);
+    const local = Math.max(...flux.slice(Math.max(0, i - 6), i + 7));
+    if (flux[i] < local || flux[i] < near[near.length >> 1] + 0.6) continue;
+    const amp = Math.max(...e.slice(i, i + 6));
+    if (amp < peak * 0.06 || (found.length && i * 0.005 - found.at(-1).t < 0.05)) continue;
+    found.push({ t: (i + 1) * 0.005, amp });
+  }
+  const loud = found.map(f => f.amp).sort((a, b) => a - b)[Math.floor(found.length * 0.95)] || 1;
+  return found.map(f => ({ t:f.t, v:clamp(Math.sqrt(f.amp / loud)) }));
+}
+async function soundOnsets() {
+  try {
+    const buf = await ac.decodeAudioData(await clipFile.arrayBuffer());
+    return onsets(buf.getChannelData(0), buf.sampleRate);
+  } catch { return []; }
+}
+
+/* decide which limb struck, and where, from the recorded tracks */
+function assign(tracks, sounds) {
+  const limbs = [['R', 180], ['L', 180], ['rf', 80], ['lf', 80]]; // slowest strike, px/s
+  const vel = (tr, i) => tr[i] && tr[i-1] ? (tr[i].y - tr[i-1].y) * FPS : 0;
+  const zone = p => {
+    let best = null, score = 3;
+    for (const id of HAND) {
+      const d = byId[id], q = Math.hypot(p.x - d.x, p.y - d.y) / 70;
+      if (!d.off && q < score) { best = id; score = q; }
+    }
+    return best;
+  };
+  const make = (k, i, t, v) => {
+    const id = k === 'rf' ? 'rkick' : k === 'lf' ? 'lkick' : zone(tracks[k][i]);
+    return id && { t, v, id };
+  };
+  const list = [];
+  if (sounds.length) {
+    for (const s of sounds) {
+      const j = Math.round(s.t * FPS);
+      const found = limbs.map(([k, min]) => {
+        const tr = tracks[k]; let peak = 0, at = -1, low = -1;
+        for (let i = j - 3; i <= j + 1; i++) if (vel(tr, i) > peak) { peak = vel(tr, i); at = i; }
+        if (peak < min) return null;
+        let stops = false;
+        for (let i = at + 1; i <= at + 3; i++) if (vel(tr, i) < peak * 0.5) stops = true;
+        for (let i = at; i <= at + 2; i++) if (tr[i] && (low < 0 || tr[i].y > tr[low].y)) low = i;
+        return stops ? { k, low, score: peak / min } : null;
+      }).filter(Boolean);
+      const top = Math.max(0, ...found.map(f => f.score));
+      for (const f of found) if (f.score >= top * 0.55) { const h = make(f.k, f.low, s.t, s.v); if (h) list.push(h); }
+    }
+  } else {
+    for (const [k, min] of limbs) {
+      const hand = k.length === 1, det = new Impact();
+      tracks[k].forEach((p, i) => {
+        const speed = det.step(p ? p.y : null, i / FPS * 1000 + 1, min, hand ? 14 : 6, 90);
+        const h = speed != null && make(k, i - 1, (i - 1) / FPS, clamp(speed / (min * 5)));
+        if (h) list.push(h);
+      });
+    }
+    list.sort((a, b) => a.t - b.t);
+  }
+  return list;
+}
+
+let clipPose = null;
+async function loadClipPose() { // the larger model: slower, but sees feet better
+  const { PoseLandmarker, FilesetResolver } = await import(CDN + '/vision_bundle.mjs');
+  const files = await FilesetResolver.forVisionTasks(CDN + '/wasm');
+  const make = delegate => PoseLandmarker.createFromOptions(files, { baseOptions:{ modelAssetPath: MODEL.replaceAll('lite', 'full'), delegate }, runningMode:'VIDEO', numPoses:1 });
+  try { return await make('GPU'); } catch { return make('CPU'); }
+}
+$('analyze').onclick = async () => {
+  if (busy || playing) return;
+  if (marking != null) return status('קודם סמנו את התופים (או "דלג")');
+  if (clip.duration > 95) return status('הסרטון ארוך מדי. קצרו אותו לדקה וחצי.');
+  busy = true; initAudio();
+  try {
+    status('טוען זיהוי גוף…');
+    clipPose ||= await loadClipPose();
+    status('מקשיב לקול…');
+    const sounds = $('useSound').checked ? await soundOnsets() : [];
+    const tracks = { R:[], L:[], rf:[], lf:[] }, n = Math.floor(clip.duration * FPS);
+    const small = document.createElement('canvas'); small.width = 640; small.height = 360;
+    for (let i = 0; i < n; i++) {
+      await seekTo((i + 0.5) / FPS); fit();
+      small.getContext('2d').drawImage(frameCanvas, 0, 0, 640, 360);
+      const lm = clipPose.detectForVideo(small, performance.now()).landmarks[0] || null;
+      let px = null;
+      for (const s of ['R','L']) {
+        const q = P[s];
+        let tip = null;
+        if (clipColors[s]) { pg.drawImage(frameCanvas, 0, 0, PW, PH); px = pg.getImageData(0, 0, PW, PH).data; tip = findBlob(px, clipColors[s]); }
+        else if (seen(lm, q.wrist)) { const w = lm[q.wrist], e = lm[q.elbow]; tip = { x:(w.x + (w.x - e.x) * 0.5) * W, y:(w.y + (w.y - e.y) * 0.5) * H }; }
+        tracks[s].push(tip);
+        const f = seen(lm, q.foot) ? lm[q.foot] : seen(lm, q.ankle) ? lm[q.ankle] : null;
+        tracks[s === 'R' ? 'rf' : 'lf'].push(f && { x:f.x * W, y:f.y * H });
+      }
+      if (i % 10 === 0) { g.drawImage(frameCanvas, 0, 0); status(`מנתח תנועות… ${Math.round(i / n * 100)}%`); }
+    }
+    events = assign(tracks, sounds);
+    for (const [id, k] of [['rkick','rf'], ['lkick','lf']]) { // put each pedal ring where that foot was
+      const pts = tracks[k].filter(Boolean);
+      if (pts.length) for (const a of ['x','y']) byId[id][a] = pts.map(p => p[a]).sort((x, y) => x - y)[pts.length >> 1];
+    }
+    const seenPart = k => Math.round(tracks[k].filter(Boolean).length / n * 100);
+    const hidden = [['R','יד ימין'], ['L','יד שמאל'], ['rf','רגל ימין'], ['lf','רגל שמאל']].filter(([k]) => seenPart(k) < 50).map(x => x[1]);
+    status(`נמצאו ${events.length} מכות${sounds.length ? ' לפי הקול והתנועה' : ' לפי התנועה'}.${hidden.length ? ' כמעט לא רואים: ' + hidden.join(', ') : ''}`);
+    $('replay').hidden = $('export').hidden = !events.length;
+    await seekTo(0); showFrame();
+  } catch (e) { console.error(e); status('הניתוח נכשל: ' + e.message); }
+  busy = false;
+};
+
+const shot = document.createElement('canvas'); shot.width = W; shot.height = H * 2;
+function playFrame() {
+  if (!playing) return;
+  while (next < events.length && events[next].t <= clip.currentTime + 0.02) { const h = events[next++]; hit(byId[h.id], h.v); }
+  fit(); g.drawImage(frameCanvas, 0, 0); drawMap(); drawWave();
+  const sg = shot.getContext('2d');
+  sg.drawImage(view, 0, 0); sg.drawImage(map, 0, H);
+  sg.fillStyle = '#c9f23a'; sg.font = 'bold 30px monospace'; sg.fillText(`HITS ${total} / ${events.length}`, 24, H + 40);
+  if (clip.ended) return stop_();
+  requestAnimationFrame(playFrame);
+}
+function stop_() { playing = false; recorder?.stop(); recorder = null; }
+async function start_() {
+  initAudio(); await seekTo(0);
+  next = 0; total = 0; firstHit = 0; log = []; playing = true;
+  clip.volume = $('orig').value / 100; clip.muted = !clip.volume;
+  await clip.play(); playFrame();
+}
+$('replay').onclick = () => { if (!busy && !playing) start_(); };
+$('export').onclick = async () => {
+  if (busy || playing) return;
+  initAudio();
+  const type = ['video/mp4;codecs=avc1,mp4a', 'video/webm;codecs=vp8,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
+  const stream = new MediaStream([...shot.captureStream(30).getVideoTracks(), ...tap.stream.getAudioTracks()]);
+  const parts = [], rec = new MediaRecorder(stream, { mimeType:type, videoBitsPerSecond:5e6 });
+  rec.ondataavailable = e => parts.push(e.data);
+  rec.onstop = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(parts, { type })); a.download = 'sofa-drums.' + (type.includes('mp4') ? 'mp4' : 'webm'); a.click();
+    status('הסרטון נשמר בהורדות (עם התופים, בלי הקול המקורי)');
+  };
+  status('מקליט… השאירו את המסך פתוח עד הסוף');
+  recorder = rec; rec.start(); await start_();
+};
+
+window.sofa = { onsets, events: () => events, kit, Stick, Foot, findBlob, colors, startTeach, teaching: () => teaching, state: () => ({ running, pose: !!pose }) };
 </script>
 </body>
 </html>

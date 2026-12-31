@@ -12,16 +12,31 @@
   button,label.opt{background:#2a2a2a;color:#eee;border:1px solid #555;border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer}
   button.on{background:#e8a317;color:#111;border-color:#e8a317}
   #start{background:#e8a317;color:#111;font-weight:700}
-  #wrap{position:relative;max-width:960px;margin:0 auto;direction:ltr}
-  canvas#view{width:100%;display:block;background:#000;border-radius:12px;touch-action:none}
-  #status{min-height:1.4em;margin:8px 0;color:#e8a317}
+  #app{display:grid;gap:8px;max-width:1280px;margin:0 auto;direction:ltr}
+  @media (min-width:800px){#app{grid-template-columns:1.6fr 1fr;align-items:start}}
+  .scr{position:relative}
+  .scr canvas{width:100%;display:block;background:#0b1424;border-radius:8px;touch-action:none}
+  .tag{position:absolute;right:8px;bottom:8px;background:#0b1424cc;padding:3px 8px;border-radius:4px;font:700 11px monospace;pointer-events:none}
+  #panel{background:#0b1424;border-radius:8px;padding:12px;text-align:left;font-family:ui-monospace,monospace}
+  #stats{display:flex;justify-content:space-between;margin-bottom:8px}
+  #stats small{display:block;color:#7c8aa5;font-size:11px}
+  #stats b{font-size:1.8rem}
+  #wave{width:100%;display:block;margin-bottom:8px}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th{color:#7c8aa5;font-weight:400;text-align:left;padding:4px}
+  td{padding:4px;border-top:1px solid #1d2a44;white-space:nowrap}
+  tr.hot{background:#c9f23a22}
+  td canvas{display:block;width:100%;height:14px}
+  .meter{width:80px;height:10px;background:#1d2a44}
+  .meter i{display:block;height:100%;width:0;background:#c9f23a}
+  #status{min-height:1.4em;margin:8px 0;color:#c9f23a;font-size:1.25rem;font-weight:700}
   #help{max-width:640px;margin:8px auto;text-align:right;line-height:1.6;color:#bbb;font-size:.95rem}
   #help ol{padding-right:20px}
   input[type=range]{vertical-align:middle;width:110px}
 </style>
 </head>
 <body>
-<h1>🥁 תופי ספה</h1>
+<h1>🥁 תופי ספה · SOFA KIT</h1>
 <div id="bar">
   <button id="start">▶ הפעל מצלמה</button>
   <button id="teach">🛋️ למד את הספה שלי</button>
@@ -34,16 +49,26 @@
   <label class="opt">רגישות <input id="sens" type="range" min="0" max="100" value="50"></label>
 </div>
 <div id="status">לחצו "הפעל מצלמה"</div>
-<div id="wrap"><canvas id="view" width="960" height="540"></canvas></div>
+<div id="app">
+  <div>
+    <div class="scr"><canvas id="view" width="960" height="540"></canvas><span class="tag">01 | PERFORMANCE</span></div>
+    <div class="scr" style="margin-top:8px"><canvas id="map" width="960" height="540"></canvas><span class="tag">02 | HIT MAP</span></div>
+  </div>
+  <div id="panel">
+    <div id="stats"><div><small>HITS</small><b id="hits">000</b></div><div style="text-align:right"><small>ELAPSED</small><b id="time">00:00.00</b></div></div>
+    <canvas id="wave" width="600" height="90"></canvas>
+    <table><thead><tr><th>INSTRUMENT</th><th style="width:40%">HIT HISTORY</th><th>VELOCITY</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+  </div>
+</div>
 <div id="help">
   <ol>
-    <li>העמידו את הטלפון או המחשב <b>מולכם</b>, יציב, כך שרואים את הידיים, את הספה ואת כפות הרגליים.</li>
-    <li>לחצו "הפעל מצלמה" ואז "למד את הספה שלי".</li>
-    <li>לכל תוף, הכו 3 פעמים במקום בספה (כרית, משענת, ידית) שבו אתם רוצים אותו. לא רוצים את התוף? "דלג".</li>
-    <li>בסוף דופקים 3 פעמים בכל רגל: ימין היא הבס, שמאל היא ההיי־האט.</li>
-    <li>זהו, מתופפים על הספה. לא צריך להסתכל על המסך.</li>
-    <li>מקלות עם סרט צבעוני בוהק (צבע לכל יד) ו"כייל" משפרים מאוד את הדיוק. בלי זה התוכנה עוקבת אחרי הידיים.</li>
-    <li>אם זזה המצלמה, לומדים את הספה מחדש. אוזניות או רמקול בחוט מקטינים השהיה.</li>
+    <li>שבו על <b>כיסא מול הספה</b>. העמידו את הטלפון <b>בצד, באלכסון מעט מאחוריכם</b>, כך שרואים את הידיים, את הספה ואת שתי כפות הרגליים. הטלפון לא זז.</li>
+    <li>סדרו כריות בגבהים ובמקומות שונים, אחת לכל תוף.</li>
+    <li>"הפעל מצלמה" ואז "למד את הספה שלי".</li>
+    <li>לכל תוף, 3 מכות במקום שבחרתם. לא רוצים אותו? "דלג".</li>
+    <li>בסוף 3 דפיקות בכל רגל: כל רגל היא בס.</li>
+    <li>מקלות עם סרט צבעוני בוהק (צבע לכל יד) ו"כייל" משפרים מאוד את הדיוק.</li>
+    <li>אוזניות או רמקול בחוט מקטינים השהיה.</li>
   </ol>
 </div>
 
@@ -60,22 +85,22 @@ const status = t => $('status').textContent = t;
 
 /* ---------- drum kit (mirrored view = drummer's view) ---------- */
 const DEFAULTS = [
-  { id:'crash', name:'קראש',   x:190, y:110, rx:105, ry:30, color:'#f2c14e' },
-  { id:'ride',  name:'רייד',   x:780, y:125, rx:110, ry:32, color:'#e0a93b' },
-  { id:'hihat', name:'היי־האט', x:105, y:260, rx:90,  ry:28, color:'#ffd76a' },
-  { id:'tom1',  name:'טום 1',  x:375, y:190, rx:85,  ry:34, color:'#4ea8de' },
-  { id:'tom2',  name:'טום 2',  x:580, y:190, rx:85,  ry:34, color:'#48bfe3' },
-  { id:'snare', name:'סנר',    x:320, y:335, rx:100, ry:40, color:'#ef476f' },
-  { id:'floor', name:'פלור טום', x:700, y:330, rx:105, ry:42, color:'#06d6a0' },
-  { id:'pedal', name:'פדל (רגל שמאל)', x:250, y:495, rx:110, ry:30, color:'#aaa', foot:true },
-  { id:'kick',  name:'בס (רגל ימין)',  x:700, y:495, rx:120, ry:34, color:'#c77dff', foot:true },
+  { id:'lkick', name:'בס שמאל', en:'LEFT KICK',  x:240, y:490, rx:60, ry:60, color:'#8aa8ff', foot:true },
+  { id:'rkick', name:'בס ימין', en:'RIGHT KICK', x:400, y:500, rx:60, ry:60, color:'#3fe0f0', foot:true },
+  { id:'snare', name:'סנר',     en:'SNARE',      x:420, y:320, rx:70, ry:70, color:'#c9f23a' },
+  { id:'tom1',  name:'טום',     en:'RACK TOM',   x:500, y:200, rx:70, ry:70, color:'#3fe0c8' },
+  { id:'floor', name:'פלור טום', en:'FLOOR TOM', x:640, y:260, rx:70, ry:70, color:'#a996ff' },
+  { id:'hihat', name:'היי־האט', en:'HI-HAT',     x:290, y:210, rx:70, ry:70, color:'#ffb23f' },
+  { id:'ride',  name:'רייד',    en:'RIDE',       x:660, y:390, rx:70, ry:70, color:'#ff6fb5' },
+  { id:'crash', name:'קראש 1',  en:'CRASH 1',    x:390, y:100, rx:70, ry:70, color:'#ff7a5c' },
+  { id:'crash2',name:'קראש 2',  en:'CRASH 2',    x:760, y:170, rx:70, ry:70, color:'#ffe14a' },
 ];
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
-const saved = load('sofa.kit', {});
+const saved = load('sofa.kit2', {});
 const kit = DEFAULTS.map(d => ({ ...d, ...saved[d.id], flash:0 }));
 const byId = Object.fromEntries(kit.map(d => [d.id, d]));
-const saveKit = () => save('sofa.kit', Object.fromEntries(kit.map(d => [d.id, { x:d.x, y:d.y, rx:d.rx, ry:d.ry, off:!!d.off, min:d.min }])));
+const saveKit = () => save('sofa.kit2', Object.fromEntries(kit.map(d => [d.id, { x:d.x, y:d.y, rx:d.rx, ry:d.ry, off:!!d.off, min:d.min }])));
 
 /* ---------- synth ---------- */
 let ac, out, noise, openHats = [];
@@ -122,18 +147,23 @@ function play(id, v) { // v: 0..1 strength
   if (!ac) return;
   const t = ac.currentTime, a = 0.15 + 0.85 * v * v, b = 0.6 + 0.8 * v; // b = brightness
   switch (id) {
-    case 'kick':  tone(t, 130 + 60 * v, 45, 0.45, a * 1.4); hiss(t, 'lowpass', 900 * b, 0.03, a * 0.5); break;
+    case 'lkick': case 'rkick':  tone(t, 130 + 60 * v, 45, 0.45, a * 1.4); hiss(t, 'lowpass', 900 * b, 0.03, a * 0.5); break;
     case 'snare': tone(t, 240, 170, 0.14, a * 0.7, 'triangle'); hiss(t, 'highpass', 1500 * b, 0.12 + 0.12 * v, a * 0.8); break;
     case 'tom1':  tone(t, 250 * (1 + .15 * v), 160, 0.35, a); hiss(t, 'lowpass', 2500 * b, 0.04, a * 0.3); break;
     case 'tom2':  tone(t, 190 * (1 + .15 * v), 120, 0.42, a); hiss(t, 'lowpass', 2000 * b, 0.04, a * 0.3); break;
     case 'floor': tone(t, 125 * (1 + .15 * v), 75, 0.6, a * 1.1); hiss(t, 'lowpass', 1500 * b, 0.05, a * 0.3); break;
     case 'hihat': chokeHats(t); openHats.push(hiss(t, 'highpass', 7000 * b, 0.07 + 0.25 * v * v, a * 0.55)); break;
-    case 'pedal': chokeHats(t); hiss(t, 'highpass', 8000, 0.05, a * 0.45); break;
-    case 'crash': hiss(t, 'highpass', 3500 * b, 0.8 + 0.8 * v, a * 0.6); metal(t, 310, 0.9, a * 0.12); break;
+    case 'crash': case 'crash2': hiss(t, 'highpass', 3500 * b, 0.8 + 0.8 * v, a * 0.6); metal(t, 310, 0.9, a * 0.12); break;
     case 'ride':  metal(t, 420, 1.1, a * 0.13); tone(t, 3100, 3000, 0.5, a * 0.08); hiss(t, 'highpass', 9000, 0.08, a * 0.2); break;
   }
 }
-function hit(d, v) { d.flash = performance.now(); d.v = v; play(d.id, v); }
+let total = 0, firstHit = 0, log = [];
+function hit(d, v) {
+  d.flash = performance.now(); d.v = v; play(d.id, v);
+  if (teaching) return;
+  total++; firstHit ||= d.flash; log.push({ id:d.id, t:d.flash, v });
+  log = log.filter(h => d.flash - h.t < 6000);
+}
 
 /* ---------- hit detection ---------- */
 const clamp = x => Math.max(0, Math.min(1, x));
@@ -191,13 +221,13 @@ class Foot extends Impact {
 }
 
 /* ---------- teaching: the player shows where each drum is on the sofa ---------- */
-const ORDER = ['snare','hihat','tom1','tom2','floor','crash','ride','kick','pedal'];
+const ORDER = ['snare','hihat','tom1','floor','ride','crash','crash2','rkick','lkick'];
 let teaching = null;
 const current = () => byId[ORDER[teaching.i]];
 function prompt_() {
   const d = current(), n = teaching.hits.length;
   status(d.foot
-    ? `${d.id === 'kick' ? 'רגל ימין (בס)' : 'רגל שמאל (היי־האט)'}: הרימו והורידו 3 פעמים · ${n}/3`
+    ? `${d.id === 'rkick' ? 'רגל ימין' : 'רגל שמאל'}: הרימו והורידו 3 פעמים · ${n}/3`
     : `הכו 3 פעמים בספה איפה שיהיה ה${d.name} · ${n}/3`);
 }
 function startTeach() { teaching = { i:0, hits:[], wait:performance.now() + 1500, last:0 }; $('skip').hidden = false; prompt_(); }
@@ -205,7 +235,7 @@ function advance() {
   saveKit();
   teaching.i++; teaching.hits = []; teaching.wait = performance.now() + 1200;
   if (teaching.i < ORDER.length) return prompt_();
-  teaching = null; $('skip').hidden = true; status('הספה מוכנה. תופפו! 🤘');
+  teaching = null; total = 0; firstHit = 0; log = []; snapshot(); $('skip').hidden = true; status('הספה מוכנה. תופפו! 🤘');
 }
 const accept = () => performance.now() > teaching.wait && performance.now() - teaching.last > 300;
 function teachHit(p, v) {
@@ -223,13 +253,15 @@ function teachHit(p, v) {
 function teachFoot(d, speed, v) {
   if (d !== current() || !accept()) return;
   teaching.last = performance.now(); teaching.hits.push(speed);
+  const lm = landmarks?.[P[d.id === 'rkick' ? 'R' : 'L'].foot];
+  if (lm) { d.x = lm.x * W; d.y = lm.y * H; }
   d.off = false; hit(d, Math.max(v, 0.5));
   if (teaching.hits.length < 3) return prompt_();
   d.min = Math.max(0.08, Math.min(0.6, teaching.hits.sort((a, b) => a - b)[1] * 0.45));
   advance();
 }
 const sticks = { R:new Stick(), L:new Stick() };
-const feet = { R:new Foot('kick'), L:new Foot('pedal') };
+const feet = { R:new Foot('rkick'), L:new Foot('lkick') };
 
 /* ---------- colour tracking ---------- */
 let colors = load('sofa.colors', {}), calibrating = null;
@@ -270,18 +302,17 @@ async function initPose() {
   const make = delegate => PoseLandmarker.createFromOptions(files, { baseOptions:{ modelAssetPath: MODEL, delegate }, runningMode:'VIDEO', numPoses:1 });
   try { pose = await make('GPU'); } catch { pose = await make('CPU'); }
 }
-// Frame is mirrored before detection, so the model's "left" is the player's right.
-const P = { R:{ wrist:15, elbow:13, foot:31, ankle:27 }, L:{ wrist:16, elbow:14, foot:32, ankle:28 } };
+const P = { R:{ wrist:16, elbow:14, foot:32, ankle:28 }, L:{ wrist:15, elbow:13, foot:31, ankle:27 } };
 const seen = (lm, i) => lm && lm[i].visibility > 0.5 && lm[i].y < 1.02;
 
 /* ---------- frame loop ---------- */
 function frame() {
   const t = performance.now();
-  // letterbox-free "cover" crop to 16:9, mirrored
+  // "cover" crop to 16:9
   const vw = video.videoWidth, vh = video.videoHeight;
   if (!vw) return;
   const k = Math.max(W / vw, H / vh), cw = W / k, ch = H / k;
-  const cam = (ctx, w, h) => { ctx.save(); ctx.translate(w, 0); ctx.scale(-1, 1); ctx.drawImage(video, (vw-cw)/2, (vh-ch)/2, cw, ch, 0, 0, w, h); ctx.restore(); };
+  const cam = (ctx, w, h) => { ctx.drawImage(video, (vw-cw)/2, (vh-ch)/2, cw, ch, 0, 0, w, h); };
   cam(g, W, H);
 
   // sticks first, so pose inference never delays a hit
@@ -306,25 +337,69 @@ function frame() {
   }
   draw();
 }
-function draw() {
+const map = $('map'), m = map.getContext('2d'), wave = $('wave'), w = wave.getContext('2d');
+const still = document.createElement('canvas'); still.width = W; still.height = H;
+let hasStill = false;
+function snapshot() { // the sofa as it was when learned, used as the map background
+  if (!video.videoWidth) return;
+  still.getContext('2d').drawImage(view, 0, 0); hasStill = true;
+}
+function draw() { // markers on the performance view; the kit lives on the hit map
+  for (const s of ['R','L']) if (tips[s]) {
+    g.beginPath(); g.arc(tips[s].x, tips[s].y, 9, 0, Math.PI * 2);
+    g.lineWidth = 3; g.strokeStyle = s === 'R' ? '#c9f23a' : '#3fe0f0'; g.stroke();
+  }
+  drawMap(); drawWave();
+}
+function drawMap() {
   const now = performance.now();
-  g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 18px system-ui';
+  m.fillStyle = '#0b1424'; m.fillRect(0, 0, W, H);
+  if (hasStill || video.videoWidth) { m.globalAlpha = 0.35; m.drawImage(hasStill ? still : view, 0, 0); m.globalAlpha = 1; }
+  m.textAlign = 'center'; m.textBaseline = 'middle'; m.font = 'bold 18px monospace';
   for (const d of kit) {
     if (teaching ? ORDER.indexOf(d.id) > teaching.i : d.off) continue;
-    const f = Math.max(0, 1 - (now - d.flash) / 180);
-    g.beginPath(); g.ellipse(d.x, d.y, d.rx * (1 + .1*f), d.ry * (1 + .1*f), 0, 0, Math.PI * 2);
-    g.globalAlpha = 0.28 + 0.6 * f; g.fillStyle = d.color; g.fill();
-    g.globalAlpha = 1; g.lineWidth = 3; g.strokeStyle = d.color; g.stroke();
-    g.fillStyle = '#fff'; g.fillText(d.name, d.x, d.y);
+    const f = Math.max(0, 1 - (now - d.flash) / 250), r = (d.foot ? 34 : Math.min(d.rx, 62)) * (1 + .15 * f);
+    m.strokeStyle = m.fillStyle = d.color; m.lineWidth = 3;
+    const ring = (dy, k) => {
+      m.beginPath();
+      if (d.foot) { m.moveTo(d.x - r*k, d.y + dy); m.lineTo(d.x, d.y - r*k*.45 + dy); m.lineTo(d.x + r*k, d.y + dy); m.lineTo(d.x, d.y + r*k*.45 + dy); m.closePath(); }
+      else m.ellipse(d.x, d.y + dy, r*k, r*k*.45, 0, 0, Math.PI * 2);
+    };
+    m.shadowColor = d.color; m.shadowBlur = 10 + 30 * f;
+    ring(0, 1); m.globalAlpha = 0.12 + 0.75 * f; m.fill(); m.globalAlpha = 1; m.stroke();
+    ring(0, .6); m.stroke(); m.shadowBlur = 0;
+    m.beginPath(); m.arc(d.x, d.y, 4, 0, Math.PI * 2); m.fill();
+    const ly = d.y > H - 90 ? d.y - r - 14 : d.y + r*.45 + 26, wd = m.measureText(d.en).width + 14;
+    m.beginPath(); m.moveTo(d.x, d.y); m.lineTo(d.x, ly); m.lineWidth = 1; m.stroke();
+    m.fillStyle = f ? d.color : '#0b1424ee'; m.fillRect(d.x - wd/2, ly - 13, wd, 26);
+    m.fillStyle = f ? '#0b1424' : d.color; m.fillText(d.en, d.x, ly);
   }
-  for (const s of ['R','L']) if (tips[s]) {
-    g.beginPath(); g.arc(tips[s].x, tips[s].y, 11, 0, Math.PI * 2);
-    g.lineWidth = 4; g.strokeStyle = s === 'R' ? '#fff' : '#000'; g.stroke();
+}
+const rows = {};
+for (const d of kit) {
+  const tr = $('rows').insertRow();
+  tr.innerHTML = `<td style="color:${d.color}">${d.en}</td><td><canvas width="200" height="14"></canvas></td><td><div class="meter"><i></i></div></td><td style="width:2.5em">–</td>`;
+  rows[d.id] = { tr, c:tr.querySelector('canvas').getContext('2d'), bar:tr.querySelector('i'), num:tr.cells[3] };
+}
+const SPAN = 2000; // ms of history shown
+function drawWave() {
+  const now = performance.now();
+  w.clearRect(0, 0, 600, 90);
+  w.fillStyle = '#c9f23a'; w.fillRect(0, 45, 600, 1);
+  for (const h of log) {
+    const x = 600 - (now - h.t) / SPAN * 600, a = 6 + 38 * h.v;
+    w.beginPath(); w.moveTo(x, 45 - a); w.lineTo(x + 45, 45); w.lineTo(x, 45 + a); w.fill();
   }
-  for (const s of ['R','L']) if (seen(landmarks, P[s].foot)) {
-    const p = landmarks[P[s].foot];
-    g.fillStyle = s === 'R' ? '#c77dff' : '#ddd'; g.fillRect(p.x * W - 8, p.y * H - 8, 16, 16);
+  for (const d of kit) {
+    const row = rows[d.id], hot = now - d.flash < 250, vel = hot ? Math.max(1, Math.round(d.v * 127)) : 0;
+    row.tr.className = hot ? 'hot' : ''; row.tr.style.opacity = d.off ? .35 : 1;
+    row.bar.style.width = vel / 1.27 + '%'; row.num.textContent = vel || '–';
+    row.c.clearRect(0, 0, 200, 14); row.c.fillStyle = d.color;
+    for (const h of log) if (h.id === d.id) row.c.fillRect(200 - (now - h.t) / 6000 * 200, 14 - 4 - 10 * h.v, 2, 4 + 10 * h.v);
   }
+  $('hits').textContent = String(total).padStart(3, '0');
+  const sec = firstHit ? (now - firstHit) / 1000 : 0;
+  $('time').textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${(sec % 60).toFixed(2).padStart(5, '0')}`;
 }
 
 /* ---------- UI ---------- */
@@ -369,14 +444,14 @@ $('calR').onclick = () => calibrate('R');
 $('calL').onclick = () => calibrate('L');
 let editing = false, drag = null;
 $('edit').onclick = e => { editing = !editing; e.target.classList.toggle('on', editing); if (!running) draw(); };
-$('reset').onclick = () => { localStorage.removeItem('sofa.kit'); localStorage.removeItem('sofa.colors'); location.reload(); };
-const at = e => { const r = view.getBoundingClientRect(); return { x:(e.clientX - r.left) * W / r.width, y:(e.clientY - r.top) * H / r.height }; };
-view.onpointerdown = e => {
+$('reset').onclick = () => { localStorage.removeItem('sofa.kit2'); localStorage.removeItem('sofa.colors'); location.reload(); };
+const at = e => { const r = e.target.getBoundingClientRect(); return { x:(e.clientX - r.left) * W / r.width, y:(e.clientY - r.top) * H / r.height }; };
+const down = e => {
   initAudio();
   const p = at(e);
   if (calibrating) {
     const vw = video.videoWidth, vh = video.videoHeight, k = Math.max(W/vw, H/vh);
-    pg.save(); pg.translate(PW, 0); pg.scale(-1, 1); pg.drawImage(video, (vw - W/k)/2, (vh - H/k)/2, W/k, H/k, 0, 0, PW, PH); pg.restore();
+    pg.drawImage(video, (vw - W/k)/2, (vh - H/k)/2, W/k, H/k, 0, 0, PW, PH);
     const x = Math.round(p.x * PW / W), y = Math.round(p.y * PH / H);
     const d = pg.getImageData(Math.max(0, x-2), Math.max(0, y-2), 5, 5).data;
     let r = 0, gr = 0, b = 0;
@@ -388,19 +463,20 @@ view.onpointerdown = e => {
   }
   const d = [...kit].reverse().find(d => inside(d, p));
   if (!d) return;
-  if (editing) { drag = { d, dx:d.x - p.x, dy:d.y - p.y }; view.setPointerCapture(e.pointerId); }
+  if (editing) { drag = { d, dx:d.x - p.x, dy:d.y - p.y }; e.target.setPointerCapture(e.pointerId); }
   else { hit(d, 0.7); if (!running) draw(); }
 };
-view.onpointermove = e => {
+const move = e => {
   if (!drag) return;
   const p = at(e); drag.d.x = p.x + drag.dx; drag.d.y = p.y + drag.dy;
   if (!running) draw();
 };
-view.onpointerup = () => {
+const up = () => {
   if (!drag) return;
   drag = null;
   saveKit();
 };
+for (const c of [view, map]) { c.onpointerdown = down; c.onpointermove = move; c.onpointerup = up; }
 addEventListener('keydown', e => {
   const d = kit[+e.key - 1];
   if (d && !e.repeat) { initAudio(); hit(d, 0.7); if (!running) draw(); }

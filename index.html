@@ -24,9 +24,12 @@
 <h1>🥁 תופי ספה</h1>
 <div id="bar">
   <button id="start">▶ הפעל מצלמה</button>
+  <button id="teach">🛋️ למד את הספה שלי</button>
+  <button id="skip" hidden>דלג על התוף ⏭</button>
+  <button id="flip">🔄 החלף מצלמה</button>
   <button id="calR">🎯 כייל מקל ימין</button>
   <button id="calL">🎯 כייל מקל שמאל</button>
-  <button id="edit">✥ הזז תופים</button>
+  <button id="edit">✥ הזז אזורים</button>
   <button id="reset">איפוס</button>
   <label class="opt">רגישות <input id="sens" type="range" min="0" max="100" value="50"></label>
 </div>
@@ -34,13 +37,13 @@
 <div id="wrap"><canvas id="view" width="960" height="540"></canvas></div>
 <div id="help">
   <ol>
-    <li>הדביקו בקצה כל מקל סרט צבעוני בוהק, צבע שונה לכל יד (למשל ירוק וורוד). כדאי צבע שאין בחדר ובבגדים.</li>
-    <li>שבו מול המצלמה כך שרואים את הידיים <b>ואת כפות הרגליים</b>, עם אור טוב.</li>
-    <li>לחצו "כייל מקל ימין" ואז על הסרט שבתמונה. אותו דבר לשמאל.</li>
-    <li>בלי כיול, פרקי הידיים משמשים כמקלות.</li>
-    <li>רגל ימין: בס. רגל שמאל: פדל היי־האט. הרימו את כף הרגל והורידו.</li>
-    <li>אוזניות או רמקול <b>בחוט</b>. בלוטות' מוסיף השהיה מורגשת.</li>
-    <li>בדיקת צלילים במקלדת: מקשים 1–9.</li>
+    <li>העמידו את הטלפון או המחשב <b>מולכם</b>, יציב, כך שרואים את הידיים, את הספה ואת כפות הרגליים.</li>
+    <li>לחצו "הפעל מצלמה" ואז "למד את הספה שלי".</li>
+    <li>לכל תוף, הכו 3 פעמים במקום בספה (כרית, משענת, ידית) שבו אתם רוצים אותו. לא רוצים את התוף? "דלג".</li>
+    <li>בסוף דופקים 3 פעמים בכל רגל: ימין היא הבס, שמאל היא ההיי־האט.</li>
+    <li>זהו, מתופפים על הספה. לא צריך להסתכל על המסך.</li>
+    <li>מקלות עם סרט צבעוני בוהק (צבע לכל יד) ו"כייל" משפרים מאוד את הדיוק. בלי זה התוכנה עוקבת אחרי הידיים.</li>
+    <li>אם זזה המצלמה, לומדים את הספה מחדש. אוזניות או רמקול בחוט מקטינים השהיה.</li>
   </ol>
 </div>
 
@@ -72,6 +75,7 @@ const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 const saved = load('sofa.kit', {});
 const kit = DEFAULTS.map(d => ({ ...d, ...saved[d.id], flash:0 }));
 const byId = Object.fromEntries(kit.map(d => [d.id, d]));
+const saveKit = () => save('sofa.kit', Object.fromEntries(kit.map(d => [d.id, { x:d.x, y:d.y, rx:d.rx, ry:d.ry, off:!!d.off, min:d.min }])));
 
 /* ---------- synth ---------- */
 let ac, out, noise, openHats = [];
@@ -136,52 +140,93 @@ const clamp = x => Math.max(0, Math.min(1, x));
 const sens = () => $('sens').value / 100;
 const inside = (d, p, pad = 1) => ((p.x - d.x) / (d.rx * pad)) ** 2 + ((p.y - d.y) / (d.ry * pad)) ** 2 <= 1;
 
-class Stick {
-  constructor() { this.prev = null; this.vy = 0; this.armed = new Map(); this.last = new Map(); }
-  update(p, t) { // p in canvas pixels, t in ms
-    const q = this.prev;
-    this.prev = p && { x:p.x, y:p.y, t };
-    if (!p || !q || t <= q.t || t - q.t > 150) return;
-    const vy = (p.y - q.y) / (t - q.t) * 1000;          // px/s, down is positive
-    this.vy = vy;
-    const min = 700 - 600 * sens();
-    for (const d of kit) {
-      if (d.foot) continue;
-      // sample along the segment so fast strokes can't skip over a thin zone
-      let touched = false;
-      for (let i = 1; i <= 8; i++)
-        if (inside(d, { x: q.x + (p.x - q.x) * i / 8, y: q.y + (p.y - q.y) * i / 8 })) { touched = true; break; }
-      const low = this.armed.get(d.id);
-      // re-arm after leaving the zone, or after lifting back up inside it
-      if (low !== undefined) {
-        if (!inside(d, p, 1.1) || low - p.y > 18) this.armed.delete(d.id);
-        else this.armed.set(d.id, Math.max(low, p.y));
-        continue;
-      }
-      if (touched && vy > min && t - (this.last.get(d.id) || 0) > 70) {
-        this.armed.set(d.id, p.y); this.last.set(d.id, t);
-        hit(d, clamp((vy - min) / 2300));
-        break;
-      }
-    }
-  }
-}
-class Foot {
-  constructor(id) { this.id = id; this.prev = null; this.top = null; this.peak = 0; this.last = 0; }
-  update(y, t) { // y normalised 0..1
+/* A hit is an impact: a fast downward move that suddenly stops (on the sofa). */
+class Impact {
+  constructor() { this.prev = null; this.top = null; this.peak = 0; this.last = -1e9; }
+  step(y, t, min, travel, gap) { // returns peak speed on impact, else null
     const q = this.prev;
     this.prev = y == null ? null : { y, t };
-    if (y == null || !q || t <= q.t || t - q.t > 200) { this.top = y; this.peak = 0; return; }
-    const vy = (y - q.y) / (t - q.t) * 1000;            // frame heights per second
-    const min = 0.45 - 0.38 * sens();
-    this.top = Math.min(this.top ?? y, y);              // highest point of the lift
-    this.peak = Math.max(this.peak, vy);
-    // impact = a fast descent that has just stopped
-    if (this.peak > min && vy < this.peak * 0.4) {
-      if (y - this.top > 0.012 && t - this.last > 120) { hit(byId[this.id], clamp((this.peak - min) / 1.1)); this.last = t; }
-      this.peak = 0; this.top = y;
-    }
+    if (y == null || !q || t <= q.t || t - q.t > 200) { this.top = y; this.peak = 0; return null; }
+    const v = (y - q.y) / (t - q.t) * 1000;
+    if (this.peak === 0 && v <= 0) this.top = y;        // still lifting
+    this.peak = Math.max(this.peak, v);
+    if (this.peak <= min || v >= this.peak * 0.35) return null;
+    const speed = this.peak, ok = y - this.top > travel && t - this.last > gap;
+    this.peak = 0; this.top = y;
+    if (!ok) return null;
+    this.last = t; return speed;
   }
+}
+const zoneAt = p => { // closest learned spot, or nothing if the hit is far from all of them
+  let best = null, score = 1.8;
+  for (const d of kit) {
+    if (d.foot || d.off) continue;
+    const q = Math.hypot((p.x - d.x) / d.rx, (p.y - d.y) / d.ry);
+    if (q < score) { best = d; score = q; }
+  }
+  return best;
+};
+class Stick extends Impact {
+  update(p, t) { // p in canvas pixels, t in ms
+    const min = 500 - 420 * sens();                     // px/s
+    const speed = this.step(p ? p.y : null, t, min, 14, 90);
+    if (speed == null) return;
+    const v = clamp((speed - min) / 2000);
+    if (teaching) return teachHit(p, v);
+    const d = zoneAt(p);
+    if (d) hit(d, v);
+  }
+}
+class Foot extends Impact {
+  constructor(id) { super(); this.id = id; }
+  update(y, t) { // y normalised 0..1
+    const d = byId[this.id];
+    const min = (d.min ?? 0.3) * (1.6 - 1.2 * sens());  // frame heights per second
+    const speed = this.step(y, t, min, 0.012, 120);
+    if (speed == null) return;
+    const v = clamp((speed - min) / 1.1);
+    if (teaching) return teachFoot(d, speed, v);
+    if (!d.off) hit(d, v);
+  }
+}
+
+/* ---------- teaching: the player shows where each drum is on the sofa ---------- */
+const ORDER = ['snare','hihat','tom1','tom2','floor','crash','ride','kick','pedal'];
+let teaching = null;
+const current = () => byId[ORDER[teaching.i]];
+function prompt_() {
+  const d = current(), n = teaching.hits.length;
+  status(d.foot
+    ? `${d.id === 'kick' ? 'רגל ימין (בס)' : 'רגל שמאל (היי־האט)'}: הרימו והורידו 3 פעמים · ${n}/3`
+    : `הכו 3 פעמים בספה איפה שיהיה ה${d.name} · ${n}/3`);
+}
+function startTeach() { teaching = { i:0, hits:[], wait:performance.now() + 1500, last:0 }; $('skip').hidden = false; prompt_(); }
+function advance() {
+  saveKit();
+  teaching.i++; teaching.hits = []; teaching.wait = performance.now() + 1200;
+  if (teaching.i < ORDER.length) return prompt_();
+  teaching = null; $('skip').hidden = true; status('הספה מוכנה. תופפו! 🤘');
+}
+const accept = () => performance.now() > teaching.wait && performance.now() - teaching.last > 300;
+function teachHit(p, v) {
+  const d = current();
+  if (d.foot || !accept()) return;
+  teaching.last = performance.now(); teaching.hits.push({ x:p.x, y:p.y });
+  d.off = false; hit(d, Math.max(v, 0.5));
+  if (teaching.hits.length < 3) return prompt_();
+  const mid = k => teaching.hits.map(h => h[k]).sort((a, b) => a - b)[1]; // median ignores one stray hit
+  d.x = mid('x'); d.y = mid('y');
+  const spread = teaching.hits.map(h => Math.hypot(h.x - d.x, h.y - d.y)).sort((a, b) => a - b)[1];
+  d.rx = d.ry = Math.max(45, Math.min(90, spread * 2.5));
+  advance();
+}
+function teachFoot(d, speed, v) {
+  if (d !== current() || !accept()) return;
+  teaching.last = performance.now(); teaching.hits.push(speed);
+  d.off = false; hit(d, Math.max(v, 0.5));
+  if (teaching.hits.length < 3) return prompt_();
+  d.min = Math.max(0.08, Math.min(0.6, teaching.hits.sort((a, b) => a - b)[1] * 0.45));
+  advance();
 }
 const sticks = { R:new Stick(), L:new Stick() };
 const feet = { R:new Foot('kick'), L:new Foot('pedal') };
@@ -265,6 +310,7 @@ function draw() {
   const now = performance.now();
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 18px system-ui';
   for (const d of kit) {
+    if (teaching ? ORDER.indexOf(d.id) > teaching.i : d.off) continue;
     const f = Math.max(0, 1 - (now - d.flash) / 180);
     g.beginPath(); g.ellipse(d.x, d.y, d.rx * (1 + .1*f), d.ry * (1 + .1*f), 0, 0, Math.PI * 2);
     g.globalAlpha = 0.28 + 0.6 * f; g.fillStyle = d.color; g.fill();
@@ -286,19 +332,35 @@ let running = false;
 $('start').onclick = async () => {
   initAudio();
   if (running) return;
-  try {
-    status('מבקש גישה למצלמה…');
-    video.srcObject = await navigator.mediaDevices.getUserMedia({ video:{ width:{ideal:1280}, height:{ideal:720}, frameRate:{ideal:60}, facingMode:'user' }, audio:false });
-    await video.play();
-  } catch (e) { status('אין גישה למצלמה: ' + e.message); return; }
+  if (!await openCamera()) return;
   running = true;
   const next = () => video.requestVideoFrameCallback ? video.requestVideoFrameCallback(loop) : requestAnimationFrame(loop);
   const loop = () => { try { frame(); } finally { next(); } };
   next();
   status('טוען זיהוי גוף…');
-  try { await initPose(); status('מוכן! תופפו 🤘'); }
+  try { await initPose(); status('מוכן! לחצו "למד את הספה שלי"'); }
   catch (e) { console.error(e); status('זיהוי הגוף לא נטען (צריך אינטרנט). מקלות מכוילים עדיין עובדים, בלי רגליים.'); }
 };
+let facing = 'user';
+async function openCamera() {
+  try {
+    status('מבקש גישה למצלמה…');
+    video.srcObject?.getTracks().forEach(t => t.stop());
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video:{ width:{ideal:1280}, height:{ideal:720}, frameRate:{ideal:60}, facingMode:facing }, audio:false });
+    await video.play();
+    return true;
+  } catch (e) { status('אין גישה למצלמה: ' + e.message); return false; }
+}
+$('flip').onclick = async () => {
+  facing = facing === 'user' ? 'environment' : 'user';
+  if (running && await openCamera()) status('המצלמה הוחלפה');
+};
+$('teach').onclick = () => {
+  initAudio();
+  if (!running) return status('קודם הפעילו את המצלמה');
+  startTeach();
+};
+$('skip').onclick = () => { current().off = true; advance(); };
 function calibrate(side) {
   if (!running) return status('קודם הפעילו את המצלמה');
   calibrating = side; status(`לחצו על הסרט של מקל ${side === 'R' ? 'ימין' : 'שמאל'} בתמונה`);
@@ -337,14 +399,14 @@ view.onpointermove = e => {
 view.onpointerup = () => {
   if (!drag) return;
   drag = null;
-  save('sofa.kit', Object.fromEntries(kit.map(d => [d.id, { x:d.x, y:d.y }])));
+  saveKit();
 };
 addEventListener('keydown', e => {
   const d = kit[+e.key - 1];
   if (d && !e.repeat) { initAudio(); hit(d, 0.7); if (!running) draw(); }
 });
 draw();
-window.sofa = { kit, Stick, Foot, findBlob, colors, state: () => ({ running, pose: !!pose }) };
+window.sofa = { kit, Stick, Foot, findBlob, colors, startTeach, teaching: () => teaching, state: () => ({ running, pose: !!pose }) };
 </script>
 </body>
 </html>
